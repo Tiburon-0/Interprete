@@ -1,0 +1,10 @@
+*.h5
+*.zip
+results/backup_nov12/
+data/raw/
+references/
+CLAUDE.md
+*HANDOFF*.md
+README_DRAFT.md
+UNDERSTANDING.md
+
