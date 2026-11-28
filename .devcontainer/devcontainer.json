@@ -1,0 +1,31 @@
+{
+    // Dev container for the Italian-to-English Transformer project.
+    // In VS Code: open the project folder, then F1 → "Dev Containers: Reopen in Container".
+    "name": "Deep Learning Container",
+
+    // Build the image from the Dockerfile in this folder.
+    "build": { "dockerfile": "Dockerfile" },
+
+    // Give the container the GPU (same as `docker run --gpus all`).
+    // Without this, everything installs but silently runs on the CPU.
+    "runArgs": ["--gpus", "all"],
+
+    // Mount the project folder at /italian-english-transformer inside the container.
+    // ${localWorkspaceFolder} is the folder opened in VS Code, wherever it lives.
+    "workspaceFolder": "/italian-english-transformer",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/italian-english-transformer,type=bind",
+
+    // 8888: Jupyter in a browser (optional). 6006: TensorBoard.
+    "forwardPorts": [8888, 6006],
+
+    "customizations": {
+        "vscode": {
+            // Installed inside the container on the first build.
+            "extensions": [
+                "ms-python.python",
+                "ms-python.vscode-pylance",
+                "ms-toolsai.Jupyter"
+            ]
+        }
+    }
+}
