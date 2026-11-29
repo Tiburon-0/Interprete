@@ -21,7 +21,7 @@
   const CONCEPT = Object.fromEntries(window.CONCEPTS.map((c) => [c.id, c]));
 
   // ---------------- State + persistence ----------------
-  const state = { notes: {}, progress: { done: {}, conf: {}, road: {}, cards: {} }, store: "pending", canWrite: true, loaded: false };
+  const state = { notes: {}, progress: { done: {}, conf: {}, road: {}, cards: {}, quiz: {} }, store: "pending", canWrite: true, loaded: false };
   let db = null, writeChain = Promise.resolve();
   const LS = "tsg-v1";
   const lsGet = () => { try { return JSON.parse(localStorage.getItem(LS) || "null"); } catch { return null; } };
@@ -77,7 +77,7 @@
       softRefresh();
     }, () => { clearTimeout(timer); setStatus("Saved notes are unavailable right now"); });
     db.doc("progress/main").onSnapshot((d) => {
-      if (d.exists) { const v = d.data() || {}; state.progress = { done: { ...(v.done || {}) }, conf: { ...(v.conf || {}) }, road: { ...(v.road || {}) }, cards: JSON.parse(JSON.stringify(v.cards || {})) }; }
+      if (d.exists) { const v = d.data() || {}; state.progress = { done: { ...(v.done || {}) }, conf: { ...(v.conf || {}) }, road: { ...(v.road || {}) }, cards: JSON.parse(JSON.stringify(v.cards || {})), quiz: JSON.parse(JSON.stringify(v.quiz || {})) }; }
       softRefresh();
     }, () => {});
     setStatus(state.canWrite ? "Notes sync to your account" : "Read-only view");
@@ -91,7 +91,7 @@
       ...window.WALK_GROUPS.map((g) => ({ sect: "Notebook · " + g.title, items: g.cells.map((id) => ["cell-" + id, window.WALK[id].title]) })),
       { sect: "Labs", items: window.LAB_ORDER.map((id) => ["lab-" + id, window.LABS[id].title]) },
       { sect: "Concepts", items: window.CONCEPTS.map((c) => ["concept-" + c.id, c.title]) },
-      { sect: "Go further", items: [["foundations", "Foundations: MLP → LLM"], ["findings", "Verified findings"], ["paper", "Paper check"], ["roadmap", "Roadmap"], ["cards", "Flashcards"]] }
+      { sect: "Go further", items: [["foundations", "Foundations: MLP → LLM"], ["findings", "Verified findings"], ["paper", "Paper check"], ["roadmap", "Roadmap"], ["quiz", "Practice quiz"], ["cards", "Flashcards"]] }
     ];
   }
   function titleFor(route) {
@@ -180,6 +180,78 @@
     });
     return sec;
   }
+  // ---------------- Multiple choice ----------------
+  const QUIZ = window.QUIZ || [];
+  const QUIZ_BY_ID = Object.fromEntries(QUIZ.map((q) => [q.id, q]));
+  const QUIZ_BY_ROUTE = {};
+  QUIZ.forEach((q) => (QUIZ_BY_ROUTE[q.route] ||= []).push(q));
+  const quizUI = {}; // per question on screen: { order: shuffled option indexes, picked: option index or null }
+  function shuffled(n) {
+    const a = [...Array(n).keys()];
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  function recordAnswer(q, ok) {
+    const s = state.progress.quiz[q.id] || { n: 0, ok: 0 };
+    state.progress.quiz[q.id] = { n: s.n + 1, ok: s.ok + (ok ? 1 : 0), last: ok ? 1 : 0, t: Date.now() };
+    if (state.canWrite) saveProgress();
+  }
+  function quizTally(qs) {
+    const P = state.progress.quiz;
+    return { right: qs.filter((q) => P[q.id]?.last === 1).length, missed: qs.filter((q) => P[q.id]?.last === 0).length, seen: qs.filter((q) => P[q.id]).length };
+  }
+  // One question. Options are shuffled per showing; after a pick, every option shows why it's right or wrong.
+  // opts.onAnswer replaces the in-place redraw (the practice page re-renders itself); opts.retry=false hides "Try again".
+  function mcq(q, label, opts = {}) {
+    const ui = (quizUI[q.id] ||= { order: shuffled(q.opts.length), picked: null });
+    const box = h("div", { class: "mcq" });
+    const draw = (focusPicked) => {
+      clear(box);
+      const answered = ui.picked !== null;
+      box.append(h("div", { class: "q" }, h("span", { class: "qn", text: label }), h("div", { html: q.q })));
+      const list = h("div", { class: "opts", role: "group", "aria-label": "Answer choices" });
+      ui.order.forEach((oi, k) => {
+        const [text, why] = q.opts[oi];
+        const isRight = oi === q.a, isPicked = oi === ui.picked;
+        const mark = answered && isRight ? "✓" : answered && isPicked ? "✗" : "ABCD"[k];
+        const b = h("button", { type: "button", class: "opt" + (answered ? (isRight ? " right" : isPicked ? " wrong" : " other") : "") + (isPicked ? " picked" : ""),
+          "aria-disabled": answered ? "true" : null,
+          onclick: () => {
+            if (ui.picked !== null) return;
+            ui.picked = oi; recordAnswer(q, oi === q.a);
+            if (opts.onAnswer) opts.onAnswer(); else draw(true);
+          } },
+          h("span", { class: "optk mono", "aria-hidden": "true", text: mark }),
+          h("span", { class: "optt" }, h("span", { html: text }),
+            answered && isRight ? h("span", { class: "sr", text: " (correct answer)" }) : null,
+            answered && isPicked && !isRight ? h("span", { class: "sr", text: " (your answer, incorrect)" }) : null,
+            answered ? h("span", { class: "optw", html: why }) : null));
+        list.append(b);
+      });
+      box.append(list);
+      if (answered) {
+        const ok = ui.picked === q.a;
+        box.append(h("div", { class: "mcqfoot", role: "status" },
+          h("span", { class: "strong " + (ok ? "okline" : "badline"), text: ok ? "Correct." : "Not quite. The right answer is marked ✓." }),
+          opts.retry === false ? null : h("button", { type: "button", class: "btn ghost small", text: "Try again",
+            onclick: () => { ui.order = shuffled(q.opts.length); ui.picked = null; draw(); box.querySelector(".opt").focus(); } })));
+      }
+      if (focusPicked) { const p = box.querySelector(".opt.picked"); if (p) p.focus(); }
+    };
+    draw();
+    return box;
+  }
+  function quizBlock(route) {
+    const qs = QUIZ_BY_ROUTE[route];
+    if (!qs || !qs.length) return null;
+    const t = quizTally(qs);
+    const sec = h("section", { class: "panel" },
+      h("div", { class: "ftop" }, h("h3", { text: "Quick quiz" }), t.seen ? h("span", { class: "fine mono", text: `${t.right} / ${qs.length} right on your last try` }) : null),
+      h("p", { class: "fine", text: "Pick an answer to see why each choice is right or wrong. Practice quiz mixes these with every other section." }));
+    qs.forEach((q, i) => sec.append(mcq(q, "Q" + (i + 1))));
+    return sec;
+  }
+
   function linkChips(links) {
     if (!links || !links.length) return null;
     const box = h("div", { class: "chips" }, h("span", { class: "fine", text: "Go deeper:" }));
@@ -254,10 +326,12 @@
         h("p", { class: "lede", text: "Every cell of your translation notebook explained, a dozen labs (most built from your trained weights: embeddings, attention maps, output probabilities), the theory behind each step, and findings tested against your actual code. Write your own notes as you go; they collect into a knowledge base you keep improving." }),
         h("div", { class: "herorow" },
           h("a", { class: "btn", href: "#cell-" + nextId, text: p.done ? "Continue: " + window.WALK[nextId].title : "Start with the data" }),
+          h("a", { class: "btn ghost", href: "#quiz", text: "Practice quiz" }),
           h("a", { class: "btn ghost", href: "#findings", text: "What the checks found" }))),
       h("div", { class: "stats" },
         stat(`${p.done} / ${p.total}`, "notebook cells understood"),
         stat(String(notesCount), "sections with your notes"),
+        stat(`${quizTally(QUIZ).right} / ${QUIZ.length}`, "quiz questions right"),
         stat(String(Object.values(state.progress.cards).filter((c) => c.box >= 4).length) + " / " + window.CARDS.length, "flashcards mastered"),
         stat(String(Object.keys(state.progress.road).filter((k) => state.progress.road[k]).length) + " / " + window.ROADMAP.length, "roadmap steps done")));
     const groups = h("div", { class: "groups" });
@@ -275,7 +349,9 @@
     main.append(h("h2", { text: "Labs" }), labs);
     main.append(h("section", { class: "panel how" }, h("h3", { text: "How to use this" }),
       h("ol", {}, h("li", { text: "Read a cell's summary, then click the line notes (or the highlighted code lines) one at a time." }),
+        h("li", { text: "Take the Quick quiz: after each pick, every option explains why it's right or wrong." }),
         h("li", { text: "Answer the Check yourself questions before revealing. Write what you got wrong in My notes." }),
+        h("li", { text: "Every few days, run a Practice quiz. It mixes all sections and brings back what you missed first." }),
         h("li", { text: "Follow the Go deeper links into the labs and concepts when a line doesn't click." }),
         h("li", { text: "Mark the cell understood and rate your confidence. Low-confidence cells are the ones to revisit." }),
         h("li", { text: "Use Ask Claude (where available) for follow-ups; add good answers to your notes." }))));
@@ -329,7 +405,7 @@
       main.append(det);
     }
     if (w.notice && w.notice.length) main.append(h("section", { class: "panel" }, h("h3", { text: "What to notice" }), h("ul", { class: "notice" }, ...w.notice.map((t) => h("li", { html: t })))));
-    main.append(questionsBlock(w.questions), linkChips(w.links));
+    main.append(quizBlock(route), questionsBlock(w.questions), linkChips(w.links));
     const ctx = "CODE (line-numbered):\n" + lines.map((l, i) => `${i + 1}  ${l}`).join("\n") + "\n\nSAVED OUTPUT:\n" + (c.output || "(none)") + "\n\nGUIDE NOTES:\n" + (w.lines || []).map((n) => `L${n[0]}-${n[1]}: ${n[2].replace(/<[^>]+>/g, "")}`).join("\n");
     main.append(h("div", { class: "twocol" }, notesBox(route, w.title), askBox(route, w.title, ctx)));
     const prev = CELL_ORDER[idx - 1], next = CELL_ORDER[idx + 1];
@@ -349,7 +425,7 @@
   function pageConcept(main, id) {
     const c = CONCEPT[id], route = "concept-" + id;
     main.append(h("header", { class: "pagehead" }, h("p", { class: "eyebrow", text: "Concept · " + c.tag }), h("h1", { text: c.title }), understoodToggle(route)),
-      h("article", { class: "prose panel", html: c.body }), questionsBlock(c.qs),
+      h("article", { class: "prose panel", html: c.body }), quizBlock(route), questionsBlock(c.qs),
       h("div", { class: "twocol" }, notesBox(route, c.title), askBox(route, c.title, c.body.replace(/<[^>]+>/g, " "))));
   }
 
@@ -404,6 +480,77 @@
     main.append(ol, notesBox("roadmap", "Roadmap"));
   }
 
+  // Practice quiz: a mixed session. Questions missed last time come first, then new ones, then ones you got right longest ago.
+  let practice = null, quizTopic = "all", quizSize = 10;
+  function quizTopics() { return [["all", "Everything"], ...window.WALK_GROUPS.map((g) => [g.id, g.title]), ["concepts", "Concepts"]]; }
+  function quizGroupOf(route) {
+    if (route.startsWith("concept-")) return "concepts";
+    const g = window.WALK_GROUPS.find((x) => x.cells.includes(route.slice(5)));
+    return g ? g.id : "other";
+  }
+  function startPractice(ids) {
+    if (!ids) {
+      const P = state.progress.quiz;
+      const pool = QUIZ.filter((q) => quizTopic === "all" || quizGroupOf(q.route) === quizTopic);
+      const rank = (q) => (!P[q.id] ? 1 : P[q.id].last === 0 ? 0 : 2);
+      ids = pool.map((q) => [rank(q), P[q.id]?.t || 0, Math.random(), q.id])
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).slice(0, quizSize).map((x) => x[3]);
+      // new questions sort randomly (they share t = 0), so topics come interleaved rather than in blocks
+    }
+    ids.forEach((id) => delete quizUI[id]);
+    practice = { ids, pos: 0 };
+    render(); window.scrollTo(0, 0);
+  }
+  function pageQuiz(main) {
+    const t = quizTally(QUIZ);
+    main.append(h("header", { class: "pagehead" }, h("p", { class: "eyebrow", text: "Retrieval practice" }), h("h1", { text: "Practice quiz" }),
+      h("p", { class: "lede", text: "Multiple-choice questions from every notebook cell and concept, mixed together. Questions you missed last time come back first. After each answer, every option explains why it's right or wrong." })),
+      h("div", { class: "stats" }, stat(`${t.seen} / ${QUIZ.length}`, "questions answered"), stat(String(t.right), "right on your last try"), stat(String(t.missed), "missed last time: these come first")));
+
+    if (!practice) {
+      const seg = h("div", { class: "seg", role: "group", "aria-label": "Topic" });
+      for (const [id, label] of quizTopics()) {
+        const n = QUIZ.filter((q) => id === "all" || quizGroupOf(q.route) === id).length;
+        seg.append(h("button", { type: "button", class: "seg-b", "aria-pressed": String(quizTopic === id), text: `${label} (${n})`, onclick: () => { quizTopic = id; render(); } }));
+      }
+      const size = h("div", { class: "seg", role: "group", "aria-label": "Session length" });
+      for (const n of [10, 20, 0]) size.append(h("button", { type: "button", class: "seg-b", "aria-pressed": String(quizSize === (n || Infinity)), text: n ? `${n} questions` : "All of them",
+        onclick: () => { quizSize = n || Infinity; render(); } }));
+      main.append(h("section", { class: "panel" }, h("h3", { text: "Start a session" }),
+        h("p", { class: "lbl", text: "Topic" }), seg, h("p", { class: "lbl", text: "Length" }), size,
+        h("div", { class: "controls" }, h("button", { type: "button", class: "btn", text: "Start", onclick: () => startPractice() }))));
+      return;
+    }
+
+    const { ids } = practice;
+    if (practice.pos >= ids.length) {
+      const missed = ids.filter((id) => quizUI[id]?.picked !== QUIZ_BY_ID[id].a);
+      const right = ids.length - missed.length;
+      const sec = h("section", { class: "panel" }, h("h3", { text: `Session done: ${right} of ${ids.length} right` }));
+      if (missed.length) {
+        sec.append(h("p", { text: "Review these, then try them again:" }),
+          h("ul", { class: "notice" }, ...missed.map((id) => { const q = QUIZ_BY_ID[id]; return h("li", {}, h("span", { html: q.q }), " ", h("a", { href: "#" + q.route, text: "Open: " + titleFor(q.route) })); })));
+      } else sec.append(h("p", { text: "Every answer right. Try another topic, or come back tomorrow: spacing out practice is what makes it stick." }));
+      sec.append(h("div", { class: "controls" },
+        missed.length ? h("button", { type: "button", class: "btn", text: `Retry the ${missed.length} missed`, onclick: () => startPractice(missed) }) : null,
+        h("button", { type: "button", class: missed.length ? "btn ghost" : "btn", text: "New session", onclick: () => { practice = null; render(); } })));
+      main.append(sec);
+      return;
+    }
+
+    const q = QUIZ_BY_ID[ids[practice.pos]];
+    const answered = quizUI[q.id]?.picked != null;
+    const last = practice.pos === ids.length - 1;
+    const card = h("section", { class: "panel" },
+      h("div", { class: "ftop" }, h("span", { class: "eyebrow", style: "margin:0", text: `Question ${practice.pos + 1} of ${ids.length}` }), h("span", { class: "fine", text: titleFor(q.route) })),
+      h("div", { class: "meter" }, h("span", { style: `width:${(100 * practice.pos) / ids.length}%` })),
+      mcq(q, "Q", { retry: false, onAnswer: () => { const y = window.scrollY; render(); window.scrollTo(0, y); const n = $("#quiznext"); if (n) n.focus(); } }));
+    if (answered) card.append(h("div", { class: "controls" },
+      h("button", { type: "button", class: "btn", id: "quiznext", text: last ? "See results" : "Next question →", onclick: () => { practice.pos++; render(); window.scrollTo(0, 0); } }),
+      h("a", { class: "btn ghost", href: "#" + q.route, text: "Open this section" })));
+    main.append(card, h("div", { class: "controls" }, h("button", { type: "button", class: "linkbtn", text: "End session", onclick: () => { practice = null; render(); } })));
+  }
+
   let deck = null, deckPos = 0, flipped = false;
   function pageCards(main) {
     const boxes = state.progress.cards;
@@ -438,6 +585,9 @@
       } }), copyStatus), pre);
     const lows = Object.entries(state.progress.conf).filter(([, v]) => v === 1).map(([k]) => k);
     if (lows.length) main.append(h("section", { class: "panel" }, h("h3", { text: "Low confidence: revisit these" }), h("div", { class: "chips" }, ...lows.map((k) => h("a", { class: "chip", href: "#" + k, text: titleFor(k) })))));
+    const missedRoutes = [...new Set(QUIZ.filter((q) => state.progress.quiz[q.id]?.last === 0).map((q) => q.route))];
+    if (missedRoutes.length) main.append(h("section", { class: "panel" }, h("h3", { text: "Quiz questions you missed last time" }),
+      h("div", { class: "chips" }, ...missedRoutes.map((k) => h("a", { class: "chip", href: "#" + k, text: titleFor(k) })), h("a", { class: "chip", href: "#quiz", text: "Practice quiz →" }))));
     if (!keys.length) main.append(h("section", { class: "panel empty" }, h("h3", { text: "No notes yet" }), h("p", { text: "Open any notebook cell and write in the My notes box. Each note appears here, in notebook order." }), h("a", { class: "btn", href: "#cell-load", text: "Start with Load the dataset" })));
     for (const k of keys) {
       const n = state.notes[k];
@@ -456,6 +606,7 @@
     else if (r === "paper") pagePaper(main);
     else if (r === "roadmap") pageRoadmap(main);
     else if (r === "cards") pageCards(main);
+    else if (r === "quiz") pageQuiz(main);
     else if (r === "kb") pageKB(main);
     else pageHome(main);
     buildNav();
@@ -480,7 +631,12 @@
     if (ta && document.activeElement !== ta) { const v = state.notes[ta.dataset.notekey]?.text || ""; if (ta.value !== v) ta.value = v; }
   }
 
-  window.addEventListener("hashchange", () => { deck = r0() === "cards" ? deck : null; render(); window.scrollTo(0, 0); $("#shell").classList.remove("navopen"); });
+  window.addEventListener("hashchange", () => {
+    deck = r0() === "cards" ? deck : null;
+    // Questions start fresh on each page visit; a practice session in progress keeps its answers.
+    for (const id of Object.keys(quizUI)) if (!practice || !practice.ids.includes(id)) delete quizUI[id];
+    render(); window.scrollTo(0, 0); $("#shell").classList.remove("navopen");
+  });
   const r0 = () => current();
   document.addEventListener("DOMContentLoaded", () => {
     $("#navsearch").addEventListener("input", buildNav);

@@ -184,6 +184,25 @@ details.output pre { margin: 0; padding: .8rem 1rem; border-top: 1px solid var(-
 .qn { font-family: var(--f-mono); font-size: .78rem; color: var(--accent); font-weight: 600; padding-top: .15rem; }
 .answer { background: var(--ok-soft); border-radius: 8px; padding: .6rem .8rem; font-size: .92rem; width: 100%; }
 .notes { min-height: 8rem; }
+
+/* Multiple choice. Right/wrong is shown with ✓/✗ and text as well as colour. */
+.mcq { border-top: 1px solid var(--line); padding: .8rem 0; display: grid; gap: .6rem; }
+.opts { display: grid; gap: .45rem; }
+.opt { display: grid; grid-template-columns: 1.7rem minmax(0, 1fr); gap: .65rem; align-items: start; width: 100%; text-align: left;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; font: inherit; font-size: .93rem; cursor: pointer; }
+.opt:hover:not([aria-disabled="true"]) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.opt[aria-disabled="true"] { cursor: default; }
+.optk { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 1.5px solid var(--line); font-size: .78rem; font-weight: 600; }
+.optt { display: grid; gap: .3rem; padding-top: .1rem; }
+.optw { font-size: .86rem; color: var(--muted); }
+.opt.right { background: var(--ok-soft); border-color: var(--ok); }
+.opt.right .optk { background: var(--ok); border-color: var(--ok); color: var(--surface); }
+.opt.wrong { background: var(--bad-soft); border-color: var(--bad); }
+.opt.wrong .optk { background: var(--bad); border-color: var(--bad); color: var(--surface); }
+.opt.right .optw, .opt.wrong .optw { color: var(--ink); }
+.mcqfoot { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.okline { color: var(--ok); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .answerbox { white-space: pre-wrap; font-size: .93rem; margin-top: .5rem; }
 .answerbox:empty { display: none; }
 
@@ -339,6 +358,7 @@ table { border-collapse: collapse; }
 <script src="js/labs.js"></script>
 <script src="js/modeldata.js"></script>
 <script src="js/labs2.js"></script>
+<script src="js/quiz.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -23,6 +23,7 @@ that browser and device.
 | Labs | Tokenizer, teacher-forcing shift, embedding space (3-D PCA of the trained embeddings), position vectors, one forward pass as matrices, attention calculator, real attention maps (M1b and M1c-1), mask explorer, shape and parameter tracer, output-layer probabilities, greedy decoding, BLEU/chrF calculator |
 | Concepts & foundations | Attention, masks, positional information, training and evaluation; MLP → CNN → RNN → LSTM → attention → LLMs |
 | Verified findings | Behaviour of the code checked by running it: mask handling in Keras 3, padding attention, tokenization quirks |
+| Quizzes | 73 multiple-choice questions: a Quick quiz on every notebook cell and concept page, plus a Practice quiz page that mixes topics and brings back missed questions first. Every option explains why it's right or wrong |
 | Flashcards | Spaced repetition over the project's key facts |
 
 ## Regenerating the data
@@ -38,3 +39,8 @@ M1c-1 on the last run). It runs on the CPU and takes a few minutes.
 
 Re-run both scripts after changing the notebook or retraining, or the guide will describe the
 old code.
+
+`js/quiz.js` is written by hand, not generated. Each question names the page it appears on
+(`route`), the index of the correct option (`a`), and an explanation for every option. Options are
+shuffled on screen. Quiz progress is stored by question `id`, so keep ids unchanged when you edit a
+question.
